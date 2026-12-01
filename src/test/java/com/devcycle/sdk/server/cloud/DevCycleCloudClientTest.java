@@ -2,7 +2,10 @@ package com.devcycle.sdk.server.cloud;
 
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.Assert;
 import org.junit.Before;
@@ -36,6 +40,10 @@ import com.devcycle.sdk.server.common.model.PlatformData;
 import com.devcycle.sdk.server.common.model.Variable;
 import com.devcycle.sdk.server.helpers.WhiteBox;
 import com.devcycle.sdk.server.local.model.VariableMetadata;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 
 import retrofit2.mock.Calls;
 
@@ -109,6 +117,52 @@ public class DevCycleCloudClientTest {
             Assert.assertEquals("test_cloud_target_id", varEval.getTargetId());
         } catch (IllegalArgumentException e) {
             e.printStackTrace();
+        }
+    }
+
+    @Test
+    public void variable_usesUserReplacedByBeforeHook() throws IOException {
+        DevCycleUser original = DevCycleUser.builder().userId("original").country("US").build();
+        DevCycleUser replacement = DevCycleUser.builder().userId("replacement").country("CA").build();
+        AtomicReference<JsonNode> requestUser = new AtomicReference<>();
+        ObjectMapper mapper = new ObjectMapper();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/variables/show-quickstart", exchange -> {
+            try {
+                JsonNode body = mapper.readTree(exchange.getRequestBody());
+                requestUser.set(body);
+                boolean enabled = "CA".equals(body.path("country").asText());
+                byte[] response = ("{\"key\":\"show-quickstart\",\"type\":\"Boolean\",\"value\":" + enabled + "}")
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        try {
+            DevCycleCloudOptions options = DevCycleCloudOptions.builder()
+                    .baseURLOverride("http://127.0.0.1:" + server.getAddress().getPort() + "/")
+                    .build();
+            DevCycleCloudClient client = new DevCycleCloudClient("server-test", options);
+            client.addHook(new EvalHook<Boolean>() {
+                @Override
+                public Optional<HookContext<Boolean>> before(HookContext<Boolean> ctx) {
+                    return Optional.of(new HookContext<>(replacement, ctx.getKey(), ctx.getDefaultValue(), null));
+                }
+            });
+
+            Variable<Boolean> result = client.variable(original, "show-quickstart", false);
+
+            Assert.assertNotNull(requestUser.get());
+            Assert.assertEquals("replacement", requestUser.get().path("user_id").asText());
+            Assert.assertEquals("CA", requestUser.get().path("country").asText());
+            Assert.assertTrue(result.getValue());
+            Assert.assertFalse(result.getIsDefaulted());
+        } finally {
+            server.stop(0);
         }
     }
 
