@@ -172,13 +172,6 @@ public final class DevCycleLocalClient implements IDevCycleClient {
         }
 
         VariableType_PB pbVariableType = ProtobufUtils.convertTypeEnumToVariableType(variableType);
-        VariableForUserParams_PB params = VariableForUserParams_PB.newBuilder()
-                .setSdkKey(sdkKey)
-                .setUser(ProtobufUtils.createDVCUserPB(user))
-                .setVariableKey(key)
-                .setVariableType(pbVariableType)
-                .setShouldTrackEvent(true)
-                .build();
 
         HookContext<T> hookContext = new HookContext<T>(user, key, defaultValue, getMetadata());
         Variable<T> variable = null;
@@ -188,15 +181,22 @@ public final class DevCycleLocalClient implements IDevCycleClient {
         Collections.reverse(reversedHooks);
 
         try {
-            byte[] paramsBuffer = params.toByteArray();
-            byte[] variableData = localBucketing.getVariableForUserProtobuf(paramsBuffer);
             Throwable beforeError = null;
             try {
-                evalHooksRunner.executeBefore(hooks, hookContext);
+                hookContext = evalHooksRunner.executeBefore(hooks, hookContext);
             } catch (Throwable e) {
                 beforeError = e;
             }
 
+            // Evaluate with the user from the (possibly merged) hook context
+            VariableForUserParams_PB params = VariableForUserParams_PB.newBuilder()
+                    .setSdkKey(sdkKey)
+                    .setUser(ProtobufUtils.createDVCUserPB(hookContext.getUser()))
+                    .setVariableKey(key)
+                    .setVariableType(pbVariableType)
+                    .setShouldTrackEvent(true)
+                    .build();
+            byte[] variableData = localBucketing.getVariableForUserProtobuf(params.toByteArray());
 
             if (variableData == null || variableData.length == 0) {
                 variable = defaultVariable;

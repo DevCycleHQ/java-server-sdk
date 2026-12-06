@@ -436,6 +436,35 @@ public class DevCycleLocalClientTest {
     }
 
     @Test
+    public void variable_beforeHookReplacingUser_isUsedForBucketingAndAfterHooks() throws DevCycleException {
+        DevCycleLocalClient hookClient = createClient(TestDataFixtures.SmallConfig());
+        DevCycleUser original = DevCycleUser.builder().userId("original_user").email("someone@email.com").build();
+        DevCycleUser replacement = DevCycleUser.builder().userId("replacement_user").email("giveMeVariationOff@email.com").build();
+        final String[] afterUserId = {null};
+
+        hookClient.addHook(new EvalHook<Boolean>() {
+            @Override
+            public Optional<HookContext<Boolean>> before(HookContext<Boolean> ctx) {
+                return Optional.of(new HookContext<>(replacement, ctx.getKey(), ctx.getDefaultValue(), ctx.getMetadata()));
+            }
+
+            @Override
+            public void after(HookContext<Boolean> ctx, Variable<Boolean> variable, VariableMetadata variableMetadata) {
+                afterUserId[0] = ctx.getUser().getUserId();
+            }
+        });
+
+        try {
+            // the replacement user's email targets the "off" variation
+            Variable<Boolean> result = hookClient.variable(original, "a-cool-new-feature", true);
+            Assert.assertFalse(result.getValue());
+            Assert.assertEquals("replacement_user", afterUserId[0]);
+        } finally {
+            hookClient.close();
+        }
+    }
+
+    @Test
     public void variable_withEvalHooks_callsHooksInOrder() throws DevCycleException {
         DevCycleUser user = DevCycleUser.builder()
                 .userId("j_test")
