@@ -141,7 +141,7 @@ public final class DevCycleCloudClient implements IDevCycleClient {
             }
 
             Call<Variable> response = api.getVariableByKey(user, key, dvcOptions.getEnableEdgeDB());
-            variable = getResponseWithRetries(response, 5);
+            variable = getResponseWithRetries(response, dvcOptions.getMaxRetries());
             if (variable.getType() != variableType) {
                 throw new IllegalArgumentException(ErrorResponse.ErrorMessage.VARIABLE_TYPE_MISMATCH.getMessage());
             }
@@ -234,7 +234,7 @@ public final class DevCycleCloudClient implements IDevCycleClient {
                 .build();
 
         Call<DevCycleResponse> response = api.track(userAndEvents, dvcOptions.getEnableEdgeDB());
-        getResponseWithRetries(response, 5);
+        getResponseWithRetries(response, dvcOptions.getMaxRetries());
     }
 
 

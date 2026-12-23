@@ -1,8 +1,15 @@
 package com.devcycle.sdk.server.cloud;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.ServerSocket;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.Assert;
 import org.junit.Before;
@@ -22,6 +30,7 @@ import com.devcycle.sdk.server.cloud.api.DevCycleCloudClient;
 import com.devcycle.sdk.server.cloud.model.DevCycleCloudOptions;
 import com.devcycle.sdk.server.common.api.DVCApiMock;
 import com.devcycle.sdk.server.common.api.IDevCycleApi;
+import com.devcycle.sdk.server.common.api.IRestOptions;
 import com.devcycle.sdk.server.common.exception.DevCycleException;
 import com.devcycle.sdk.server.common.model.BaseVariable;
 import com.devcycle.sdk.server.common.model.DevCycleEvent;
@@ -37,6 +46,7 @@ import com.devcycle.sdk.server.common.model.Variable;
 import com.devcycle.sdk.server.helpers.WhiteBox;
 import com.devcycle.sdk.server.local.model.VariableMetadata;
 
+import retrofit2.Call;
 import retrofit2.mock.Calls;
 
 /**
@@ -1054,5 +1064,71 @@ public class DevCycleCloudClientTest {
         
         Assert.assertTrue("First hook should have checked metadata", metadataChecked[0]);
         Assert.assertTrue("Second hook should have checked metadata", metadataChecked[1]);
+    }
+
+    @Test
+    public void variable_withoutMaxRetries_retriesFiveTimes() {
+        DevCycleUser user = DevCycleUser.builder().userId("j_test").build();
+        AtomicInteger requests = new AtomicInteger();
+        when(apiInterface.getVariableByKey(user, "test-true", false)).thenReturn(failingCall(requests));
+
+        Variable<Boolean> result = api.variable(user, "test-true", false);
+
+        Assert.assertTrue(result.getIsDefaulted());
+        Assert.assertEquals(6, requests.get());
+    }
+
+    @Test
+    public void variable_withMaxRetries_retriesMaxRetriesTimes() {
+        DevCycleCloudClient client = new DevCycleCloudClient("server-test", DevCycleCloudOptions.builder().maxRetries(1).build());
+        WhiteBox.setInternalState(client, "api", apiInterface);
+        DevCycleUser user = DevCycleUser.builder().userId("j_test").build();
+        AtomicInteger requests = new AtomicInteger();
+        when(apiInterface.getVariableByKey(user, "test-true", false)).thenReturn(failingCall(requests));
+
+        Variable<Boolean> result = client.variable(user, "test-true", false);
+
+        Assert.assertTrue(result.getIsDefaulted());
+        Assert.assertEquals(2, requests.get());
+    }
+
+    @Test
+    public void track_withMaxRetries_retriesMaxRetriesTimes() {
+        DevCycleCloudClient client = new DevCycleCloudClient("server-test", DevCycleCloudOptions.builder().maxRetries(1).build());
+        WhiteBox.setInternalState(client, "api", apiInterface);
+        DevCycleUser user = DevCycleUser.builder().userId("j_test").build();
+        AtomicInteger requests = new AtomicInteger();
+        when(apiInterface.track(any(), eq(false))).thenReturn(failingCall(requests));
+
+        Assert.assertThrows(DevCycleException.class, () -> client.track(user, DevCycleEvent.builder().type("test-event").build()));
+
+        Assert.assertEquals(2, requests.get());
+    }
+
+    @Test(timeout = 5000)
+    public void variable_serverDoesNotRespond_returnsDefaultAfterCallTimeout() throws IOException {
+        // connections are accepted by the socket's backlog, but never answered
+        try (ServerSocket silentServer = new ServerSocket(0)) {
+            IRestOptions restOptions = mock(IRestOptions.class, CALLS_REAL_METHODS);
+            when(restOptions.getCallTimeout()).thenReturn(Duration.ofMillis(200));
+            DevCycleCloudOptions options = DevCycleCloudOptions.builder()
+                    .baseURLOverride("http://localhost:" + silentServer.getLocalPort())
+                    .restOptions(restOptions)
+                    .maxRetries(1)
+                    .build();
+            DevCycleCloudClient client = new DevCycleCloudClient("server-test", options);
+            DevCycleUser user = DevCycleUser.builder().userId("j_test").build();
+
+            Variable<Boolean> result = client.variable(user, "test-true", false);
+
+            Assert.assertTrue(result.getIsDefaulted());
+        }
+    }
+
+    private static <T> Call<T> failingCall(AtomicInteger requests) {
+        return Calls.defer(() -> {
+            requests.incrementAndGet();
+            throw new IOException("unavailable");
+        });
     }
 }

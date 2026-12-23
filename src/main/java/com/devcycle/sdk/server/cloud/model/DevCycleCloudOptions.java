@@ -25,6 +25,12 @@ public class DevCycleCloudOptions {
     @Builder.Default
     private IRestOptions restOptions = null;
 
+    /**
+     * How often a failed variable or track request is retried. Set to 0 to disable retries.
+     */
+    @Builder.Default
+    private int maxRetries = 5;
+
     @Builder.Default
     private List<EvalHook> hooks = new ArrayList<>();
 
