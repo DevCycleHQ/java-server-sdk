@@ -27,8 +27,6 @@ public final class DevCycleLocalApiClient {
 
         okBuilder = new OkHttpClient.Builder();
 
-        APIUtils.applyRestOptions(options.getRestOptions(), okBuilder);
-
         String cdnUrlFromOptions = options.getConfigCdnBaseUrl();
         int configRequestTimeoutMs = options.getConfigRequestTimeoutMs();
 
@@ -36,6 +34,9 @@ public final class DevCycleLocalApiClient {
         requestTimeoutMs = configRequestTimeoutMs >= MIN_INTERVALS_MS ? configRequestTimeoutMs : DEFAULT_TIMEOUT_MS;
 
         okBuilder.callTimeout(this.requestTimeoutMs, TimeUnit.MILLISECONDS);
+
+        // applied after the default call timeout, so that the rest options can override it
+        APIUtils.applyRestOptions(options.getRestOptions(), okBuilder);
 
         configUrl = configUrl.endsWith("/") ? configUrl : configUrl + "/";
 

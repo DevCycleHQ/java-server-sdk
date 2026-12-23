@@ -7,6 +7,7 @@ import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.X509TrustManager;
 import java.net.Proxy;
 import java.net.ProxySelector;
+import java.time.Duration;
 import java.util.Map;
 
 /**
@@ -52,6 +53,34 @@ public interface IRestOptions {
      * @return an Authenticator to use when making requests. Return null if the default Authenticator can be used.
      */
     default Authenticator getProxyAuthenticator(){
+        return null;
+    }
+
+    /**
+     * @return the maximum time to establish a connection. Return null if the default timeout can be used.
+     */
+    default Duration getConnectTimeout() {
+        return null;
+    }
+
+    /**
+     * @return the maximum time of inactivity while reading a response. Return null if the default timeout can be used.
+     */
+    default Duration getReadTimeout() {
+        return null;
+    }
+
+    /**
+     * @return the maximum time of inactivity while sending a request. Return null if the default timeout can be used.
+     */
+    default Duration getWriteTimeout() {
+        return null;
+    }
+
+    /**
+     * @return the maximum time of a single request, from connecting to reading the response. Each retry is a new request. Return null if the default timeout can be used.
+     */
+    default Duration getCallTimeout() {
         return null;
     }
 }
